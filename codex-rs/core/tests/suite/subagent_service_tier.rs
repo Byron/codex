@@ -164,8 +164,8 @@ async fn root_service_tier_change_updates_existing_subagent(
 ) -> Result<()> {
     let server = start_mock_server().await;
     let initial_service_tier_owned = initial_service_tier.map(str::to_string);
-    let updated_request_service_tier = updated_service_tier
-        .filter(|service_tier| *service_tier != SERVICE_TIER_DEFAULT_REQUEST_VALUE);
+    let updated_request_service_tier =
+        Some(updated_service_tier.unwrap_or(SERVICE_TIER_DEFAULT_REQUEST_VALUE));
     let mut builder = test_codex()
         .with_model("gpt-5.6-sol")
         .with_config(move |config| {
@@ -422,13 +422,16 @@ async fn evicted_role_subagent_uses_owned_service_tier_after_reload(
         }]))
         .await?;
     wait_for_turn_complete(&reloaded_thread).await;
-    assert_request_service_tier(&reloaded_request, expected);
+    assert_request_service_tier(
+        &reloaded_request,
+        Some(expected.unwrap_or(SERVICE_TIER_DEFAULT_REQUEST_VALUE)),
+    );
     let grandchild_thread_id = created_threads.try_recv()?;
     let grandchild = test.thread_manager.get_thread(grandchild_thread_id).await?;
     wait_for_turn_complete(&grandchild).await;
     let expected_grandchild_tier = match owner {
         AgentRuntimeOwnership::Host => Some("priority"),
-        AgentRuntimeOwnership::Controller => None,
+        AgentRuntimeOwnership::Controller => Some(SERVICE_TIER_DEFAULT_REQUEST_VALUE),
     };
     assert_request_service_tier(&grandchild_request, expected_grandchild_tier);
     grandchild.shutdown_and_wait().await?;
