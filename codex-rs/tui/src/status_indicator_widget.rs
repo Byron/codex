@@ -5,6 +5,7 @@
 //! these pieces on one line avoids vertical layout churn in the bottom pane.
 //! Hook activity uses the remaining space or its own line on overflow, so it
 //! never displaces background-process controls.
+//! With decorative animations disabled, a slow bullet blink still signals live work.
 
 use std::time::Duration;
 use std::time::Instant;
@@ -26,6 +27,7 @@ use crate::key_hint::ShortcutHint;
 use crate::line_truncation::line_width;
 use crate::line_truncation::truncate_line_with_ellipsis;
 use crate::line_truncation::truncate_line_with_ellipsis_if_overflow;
+use crate::motion::ACTIVITY_BLINK_INTERVAL;
 use crate::motion::MotionMode;
 use crate::motion::ReducedMotionIndicator;
 use crate::motion::activity_indicator;
@@ -312,7 +314,11 @@ impl StatusIndicator<'_> {
         if let Some(indicator) = activity_indicator(
             Some(self.timer.last_resume_at),
             progress,
-            ReducedMotionIndicator::Hidden,
+            if self.timer.is_paused || !row.effects.progress {
+                ReducedMotionIndicator::Hidden
+            } else {
+                ReducedMotionIndicator::BlinkingBullet
+            },
         ) {
             label_columns = label_columns.saturating_sub(indicator.width() + 1);
             spans.push(indicator);
@@ -377,6 +383,9 @@ impl Renderable for StatusIndicator<'_> {
                 || (self.row.effects.shimmer && !contains_rtl_or_arabic_number(self.row.header())));
         let delay = if animated {
             Some(Duration::from_millis(32))
+        } else if !self.row.animations_enabled && self.row.effects.progress && !self.timer.is_paused
+        {
+            Some(ACTIVITY_BLINK_INTERVAL)
         } else {
             self.timer.next_tick_delay(Instant::now())
         };
@@ -534,7 +543,7 @@ mod tests {
     }
 
     #[test]
-    fn renders_without_spinner_when_animations_disabled() {
+    fn paused_status_hides_activity_when_animations_disabled() {
         let (tx_raw, _rx) = unbounded_channel::<AppEvent>();
         let tx = AppEventSender::new(tx_raw);
         let w = StatusIndicatorWidget::new(
@@ -556,6 +565,40 @@ mod tests {
             .collect::<String>();
 
         insta::assert_snapshot!(line.trim_end(), @"Working (1s • esc to interrupt)");
+    }
+
+    #[test]
+    fn reduced_motion_status_keeps_refreshing_while_working() {
+        let (tx, _rx) = unbounded_channel();
+        let (frame_requester, mut draw_rx) = FrameRequester::test_channel();
+        let w = StatusIndicatorWidget::new(
+            AppEventSender::new(tx),
+            frame_requester,
+            /*animations_enabled*/ false,
+            Default::default(),
+        );
+        let mut timer = StatusTimer::default();
+        let mut terminal =
+            Terminal::new(TestBackend::new(/*width*/ 80, /*height*/ 1)).expect("terminal");
+        let before = Instant::now();
+        terminal
+            .draw(|f| w.with_timer(&timer).render(f.area(), f.buffer_mut()))
+            .expect("draw");
+        let deadline = draw_rx.try_recv().expect("activity refresh");
+        assert!(
+            (before + ACTIVITY_BLINK_INTERVAL..=Instant::now() + ACTIVITY_BLINK_INTERVAL)
+                .contains(&deadline)
+        );
+        insta::assert_snapshot!(terminal.backend());
+
+        timer.pause_at(Instant::now());
+        terminal
+            .draw(|f| w.with_timer(&timer).render(f.area(), f.buffer_mut()))
+            .expect("draw paused status");
+        assert_eq!(
+            draw_rx.try_recv(),
+            Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+        );
     }
 
     #[test]
