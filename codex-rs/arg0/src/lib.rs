@@ -65,7 +65,11 @@ impl Arg0PathEntryGuard {
     }
 }
 
-pub fn arg0_dispatch() -> Option<Arg0PathEntryGuard> {
+/// Removes terminal resume credentials before helpers can inherit them.
+///
+/// # Safety
+/// Call during single-threaded startup, before code can read the environment concurrently.
+pub unsafe fn strip_terminal_resume_credentials() {
     // Linux procfs retains the initial environment even after remove_var.
     let keys = [TERMINAL_RESUME_TOKEN_ENV, LEGACY_RESUME_TOKEN_ENV];
     #[cfg(target_os = "linux")]
@@ -76,9 +80,14 @@ pub fn arg0_dispatch() -> Option<Arg0PathEntryGuard> {
         std::process::exit(1);
     }
     for key in keys {
-        // SAFETY: single-threaded startup, before even the Linux spawn helper.
+        // SAFETY: The caller guarantees single-threaded startup.
         unsafe { std::env::remove_var(key) };
     }
+}
+
+pub fn arg0_dispatch() -> Option<Arg0PathEntryGuard> {
+    // SAFETY: single-threaded startup, before even the Linux spawn helper.
+    unsafe { strip_terminal_resume_credentials() };
 
     #[cfg(target_os = "linux")]
     codex_utils_pty::init_spawn_helper(std::env::args_os());
