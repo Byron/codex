@@ -403,14 +403,7 @@ impl App {
                 if backend != app_server.backend_id()
                     || self.chat_widget.pending_plugin_mentions_refresh != Some(request_id)
                     || cwds_differ(cwd, self.config.cwd.as_path()) => {}
-            AppEvent::ChooseNewSessionCheckout { name }
-                if self.chat_widget.managed_worktree_available() =>
-            {
-                self.chat_widget
-                    .open_session_checkout_picker(crate::app_event::ManagedWorktreeMode::New, name);
-            }
-            AppEvent::ChooseNewSessionCheckout { name }
-            | AppEvent::NewSession { name }
+            AppEvent::NewSession { name }
             | AppEvent::NewSessionInCurrentWorktree { name } => {
                 crate::boxed_future!(self.start_fresh_session(
                     tui, app_server, FreshSessionStart::NewConversation,
