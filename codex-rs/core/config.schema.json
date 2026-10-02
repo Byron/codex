@@ -5629,6 +5629,7 @@
               "previous_permission_mode": null,
               "prompt_stack_back": null,
               "skip_question": null,
+              "toggle_recent_model": null,
               "toggle_voice": null,
               "toggle_voice_mute": null
             },
@@ -6255,6 +6256,14 @@
           ],
           "description": "Skip the focused question."
         },
+        "toggle_recent_model": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/KeybindingsSpec"
+            }
+          ],
+          "description": "Switch between the two most recently selected models."
+        },
         "toggle_voice": {
           "allOf": [
             {
@@ -6856,6 +6865,7 @@
             "previous_permission_mode": null,
             "prompt_stack_back": null,
             "skip_question": null,
+            "toggle_recent_model": null,
             "toggle_voice": null,
             "toggle_voice_mute": null
           }
