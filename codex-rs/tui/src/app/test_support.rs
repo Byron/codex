@@ -135,6 +135,7 @@ pub(crate) async fn make_test_app() -> Box<App> {
         voice_settings_pending: false,
         config_notification_test_generation: 0,
         config_notification_test_pending: None,
+        recent_models: Default::default(),
         model_catalog: chat_widget.model_catalog(),
         session_telemetry,
         terminal_size_tags: Vec::new(),

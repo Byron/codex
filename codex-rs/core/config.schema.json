@@ -5762,6 +5762,7 @@
               "scroll_down": null,
               "scroll_up": null,
               "skip_question": null,
+              "toggle_recent_model": null,
               "toggle_voice": null,
               "toggle_voice_mute": null
             },
@@ -6412,6 +6413,14 @@
           ],
           "description": "Skip the focused question."
         },
+        "toggle_recent_model": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/KeybindingsSpec"
+            }
+          ],
+          "description": "Switch between the two most recently selected models."
+        },
         "toggle_voice": {
           "allOf": [
             {
@@ -7015,6 +7024,7 @@
             "scroll_down": null,
             "scroll_up": null,
             "skip_question": null,
+            "toggle_recent_model": null,
             "toggle_voice": null,
             "toggle_voice_mute": null
           }
