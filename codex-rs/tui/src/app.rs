@@ -258,6 +258,7 @@ mod model_welcome;
 pub(crate) use model_welcome::ModelWelcome;
 mod new_session;
 mod quick_dials;
+mod recent_models;
 pub(crate) mod remote_control;
 mod turn_tips;
 pub(crate) use new_session::has_launch_setting;
@@ -600,6 +601,7 @@ pub(crate) struct App {
     config_notification_test_generation: u64,
     config_notification_test_pending: Option<u64>,
     model_catalog: Arc<ModelCatalog>,
+    recent_models: recent_models::RecentModels,
     pub(crate) session_telemetry: SessionTelemetry,
     terminal_size_tags: crate::terminal_size_telemetry::LaunchTags,
     pub(crate) app_event_tx: AppEventSender,
