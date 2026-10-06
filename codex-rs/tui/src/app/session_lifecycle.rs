@@ -1558,7 +1558,11 @@ impl App {
         let prepared = StartupDraftPump::run_during_navigation(
             draft.as_mut(),
             tui,
-            Box::pin(self.prepare_fresh_session(app_server, session_start_source)),
+            Box::pin(self.prepare_fresh_session(
+                app_server,
+                session_start_source,
+                initial_user_message.is_some(),
+            )),
         )
         .await;
         match prepared {
@@ -1662,13 +1666,24 @@ impl App {
         &mut self,
         app_server: &mut AppServerSession,
         session_start_source: Option<ThreadStartSource>,
+        preserve_selected_model: bool,
     ) -> Result<PreparedFreshSession> {
-        let (config, local_settings, choices) =
+        let (mut config, local_settings, mut choices) =
             crate::boxed_future!(self.load_new_session_config(app_server))
                 .await
                 .map_err(|err| {
                     color_eyre::eyre::eyre!("Failed to read new session defaults: {err}")
                 })?;
+        // Approved plan handoffs keep the selected model and effort.
+        if preserve_selected_model {
+            config.model = Some(self.chat_widget.current_model().to_string());
+            config.model_reasoning_effort = self.chat_widget.current_reasoning_effort();
+            choices.model = config.model.clone();
+            choices.effort = config
+                .model_reasoning_effort
+                .as_ref()
+                .map(|effort| serde_json::json!(effort));
+        }
         let saved_cloud_environment = self
             .preferred_cloud_environment(&local_settings, app_server)
             .await
@@ -1711,7 +1726,11 @@ impl App {
         }
         self.cancel_cloud_inventory_refresh(app_server).await;
         let prepared = match self
-            .prepare_fresh_session(app_server, Some(ThreadStartSource::Clear))
+            .prepare_fresh_session(
+                app_server,
+                Some(ThreadStartSource::Clear),
+                /*preserve_selected_model*/ true,
+            )
             .await
         {
             Ok(prepared) => prepared,
