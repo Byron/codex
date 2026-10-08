@@ -26,6 +26,7 @@ async fn getting_started_disappears_on_first_submission() -> Result<()> {
         let started = AppServerStartedThread {
             session: test_thread_session(ThreadId::new(), app.config.cwd.to_path_buf()),
             turns: Vec::new(),
+            status: codex_app_server_protocol::ThreadStatus::Idle,
             blocks_direct_input: false,
             task_tools_available: false,
         };
@@ -84,6 +85,7 @@ async fn getting_started_survives_startup_notices_until_queued_command_runs() ->
     let started = AppServerStartedThread {
         session,
         turns: Vec::new(),
+        status: codex_app_server_protocol::ThreadStatus::Idle,
         blocks_direct_input: false,
         task_tools_available: false,
     };

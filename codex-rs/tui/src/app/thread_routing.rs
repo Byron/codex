@@ -1969,13 +1969,19 @@ impl App {
         if started.blocks_direct_input {
             self.agents_mut().mark_parent_owned(thread_id);
         }
-        let AppServerStartedThread { session, turns, .. } = started;
+        let AppServerStartedThread {
+            session,
+            turns,
+            status,
+            ..
+        } = started;
         let keep = ThreadEventStore::event_survives_session_refresh;
         snapshot.events.retain_mut(keep);
         if let Some(channel) = self.threads.thread_event_channels.get(&thread_id) {
             let mut store = channel.store.lock().await;
             store.replay_may_have_output |= snapshot.turns != turns;
             store.set_session(session.clone(), turns.clone());
+            store.terminal_status.thread_status(&status);
             store.rebase_buffer(keep);
             snapshot.active_reasoning_item = store.active_reasoning_item.clone();
         }

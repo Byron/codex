@@ -111,6 +111,7 @@ async fn check_reasoning_replay(attached: bool, heading: &str) {
                     session,
                     turns: vec![turn],
                     blocks_direct_input: false,
+                    status: codex_app_server_protocol::ThreadStatus::Idle,
                     task_tools_available: false,
                 },
                 &mut snapshot,
