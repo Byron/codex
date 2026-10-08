@@ -2279,6 +2279,7 @@ async fn cloud_startup_loss_holds_input_and_preserves_event_order() -> Result<()
             Ok(AppServerStartedThread {
                 session: test_thread_session(id, app.config.cwd.to_path_buf()),
                 turns: Vec::new(),
+                status: codex_app_server_protocol::ThreadStatus::Idle,
                 blocks_direct_input: false,
                 task_tools_available: false,
             }),
@@ -2380,6 +2381,7 @@ async fn cloud_startup_loss_holds_input_and_preserves_event_order() -> Result<()
                         let started = AppServerStartedThread {
                             session: test_thread_session(destination, app.config.cwd.to_path_buf()),
                             turns: Vec::new(),
+                            status: codex_app_server_protocol::ThreadStatus::Idle,
                             blocks_direct_input: false,
                             task_tools_available: false,
                         };

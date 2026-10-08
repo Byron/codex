@@ -731,6 +731,7 @@ impl App {
                         session,
                         blocks_direct_input: thread_blocks_direct_input(&thread),
                         turns: thread.turns,
+                        status: thread.status,
                         task_tools_available: view.task_tools_available(thread_id),
                     };
                     let resume = (

@@ -1226,6 +1226,7 @@ async fn fresh_startup_thread_drains_buffered_approval_before_draft_handoff() ->
                 session: test_thread_session(thread_id, test_path_buf("/tmp/project")),
                 turns: Vec::new(),
                 blocks_direct_input: false,
+                status: codex_app_server_protocol::ThreadStatus::Idle,
                 task_tools_available: false,
             }),
         },
@@ -1447,6 +1448,7 @@ async fn startup_thread_started_submits_queued_startup_input() {
             session,
             turns: Vec::new(),
             blocks_direct_input: false,
+            status: codex_app_server_protocol::ThreadStatus::Idle,
             task_tools_available: false,
         }),
     )
@@ -1504,6 +1506,7 @@ async fn fresh_startup_notice_follows_session_attachment() {
             session,
             turns: Vec::new(),
             blocks_direct_input: false,
+            status: codex_app_server_protocol::ThreadStatus::Idle,
             task_tools_available: false,
         }),
     )
@@ -1658,6 +1661,7 @@ async fn startup_thread_started_discards_another_threads_buffered_events() {
             session: test_thread_session(thread_id, test_path_buf("/tmp/project")),
             turns: Vec::new(),
             blocks_direct_input: false,
+            status: codex_app_server_protocol::ThreadStatus::Idle,
             task_tools_available: false,
         }),
     )
@@ -1703,6 +1707,7 @@ async fn startup_thread_started_does_not_replay_resolved_approval() -> Result<()
             session: test_thread_session(thread_id, test_path_buf("/tmp/project")),
             turns: Vec::new(),
             blocks_direct_input: false,
+            status: codex_app_server_protocol::ThreadStatus::Idle,
             task_tools_available: false,
         }),
     )
@@ -1910,6 +1915,7 @@ fn stale_startup_thread_started_removes_local_routing_state() -> Result<()> {
                     session: test_thread_session(stale_thread_id, test_path_buf("/tmp/project")),
                     turns: Vec::new(),
                     blocks_direct_input: false,
+                    status: codex_app_server_protocol::ThreadStatus::Idle,
                     task_tools_available: false,
                 }),
             )
