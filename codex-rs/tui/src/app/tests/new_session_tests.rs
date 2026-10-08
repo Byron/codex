@@ -381,6 +381,7 @@ async fn cloud_fresh_session_refreshes_account_without_project_config() -> Resul
             started: AppServerStartedThread {
                 session,
                 turns: Vec::new(),
+                status: codex_app_server_protocol::ThreadStatus::Idle,
                 blocks_direct_input: false,
                 task_tools_available: false,
             },
@@ -2153,6 +2154,7 @@ async fn fresh_session_saves_input_restored_by_a_late_interrupt() -> Result<()> 
         started: AppServerStartedThread {
             session,
             turns: Vec::new(),
+            status: codex_app_server_protocol::ThreadStatus::Idle,
             blocks_direct_input: false,
             task_tools_available: false,
         },
