@@ -346,6 +346,7 @@ async fn run_turn(
         processor,
         bound_output,
         interrupt_rx,
+        terminal_status::ReviewStatus::new(/*enabled*/ false, std::io::stderr()),
     )
     .await
 }
