@@ -109,6 +109,7 @@ pub(crate) struct TranscriptView {
     pub(crate) bidi_layout: bool,
     pub(crate) agent_links: Option<crate::backend_id::BackendId>,
     pub(crate) document_links: bool,
+    mermaid_image_protocol: Option<crate::pets::ImageProtocol>,
     pub(crate) mouse_scroll_speed: f64,
     pending_mouse_scroll: f64,
     pub(crate) copy_on_select: bool,
@@ -124,6 +125,7 @@ pub(crate) struct TranscriptView {
     live: Option<Arc<TextLayout>>,
     live_separated: Option<Arc<TextLayout>>,
     live_key: Option<(u16, ActiveCellTranscriptKey)>,
+    live_image_state: Option<(Option<crate::pets::ImageProtocol>, layout::RenderState)>,
     live_continuation: bool,
     area: Rect,
     last_rendered_width: u16,
@@ -161,6 +163,7 @@ impl Default for TranscriptView {
             bidi_layout: false,
             agent_links: None,
             document_links: false,
+            mermaid_image_protocol: None,
             mouse_scroll_speed: 1.0,
             pending_mouse_scroll: 0.0,
             copy_on_select: false,
@@ -176,6 +179,7 @@ impl Default for TranscriptView {
             live: None,
             live_separated: None,
             live_key: None,
+            live_image_state: None,
             live_continuation: false,
             area: Rect::default(),
             last_rendered_width: 0,
@@ -692,6 +696,11 @@ impl TranscriptView {
         key: Option<ActiveCellTranscriptKey>,
         layout: impl FnOnce(u16) -> Option<TextLayout>,
     ) -> bool {
+        let image_state = (self.mermaid_image_protocol, layout::RenderState::current());
+        if self.live_image_state.as_ref() != Some(&image_state) {
+            self.live_key = None;
+            self.live_image_state = Some(image_state);
+        }
         let next = key.map(|key| (width, key));
         if key.is_some_and(|key| key.cacheable) && self.live_key == next {
             return false;
@@ -701,7 +710,14 @@ impl TranscriptView {
         self.live_key = next;
         self.live_separated = None;
         self.live_continuation = key.is_some_and(|key| key.is_stream_continuation);
-        let live = layout(width).map(Arc::new);
+        let live = layout(width).map(|layout| {
+            Arc::new(match self.mermaid_image_protocol {
+                Some(protocol) if self.mode == HistoryRenderMode::Rich => {
+                    layout.with_mermaid_images(protocol)
+                }
+                _ => layout,
+            })
+        });
         if self.live.as_ref().map(|layout| layout.activity_content())
             != live.as_ref().map(|layout| layout.activity_content())
         {
@@ -713,6 +729,17 @@ impl TranscriptView {
         let changed = self.live.is_some() || live.is_some();
         self.live = live;
         changed
+    }
+
+    pub(crate) fn set_mermaid_image_protocol(
+        &mut self,
+        protocol: Option<crate::pets::ImageProtocol>,
+    ) {
+        if self.mermaid_image_protocol != protocol {
+            self.mermaid_image_protocol = protocol;
+            self.cache.clear();
+            self.live_key = None;
+        }
     }
 
     pub(crate) fn set_presentation(&mut self, detailed: bool, mode: HistoryRenderMode) {
@@ -1075,3 +1102,7 @@ mod markdown_copy_tests;
 #[cfg(test)]
 #[path = "transcript_view/copy_on_select_tests.rs"]
 mod copy_on_select_tests;
+
+#[cfg(test)]
+#[path = "transcript_view/mermaid_tests.rs"]
+mod mermaid_tests;

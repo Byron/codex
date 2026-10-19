@@ -119,13 +119,26 @@ pub(super) struct LayoutCache {
 }
 
 #[derive(PartialEq, Eq)]
-struct RenderState {
+pub(super) struct RenderState {
     theme: u64,
     document_links: bool,
     foreground: Option<(u8, u8, u8)>,
     background: Option<(u8, u8, u8)>,
     color_level: crate::terminal_palette::StdoutColorLevel,
     cell_size: Option<(u32, u32)>,
+}
+
+impl RenderState {
+    pub(super) fn current() -> Self {
+        Self {
+            theme: crate::render::highlight::syntax_theme_revision(),
+            document_links: crate::markdown_render::preferences::document_links_enabled(),
+            foreground: crate::terminal_palette::default_fg(),
+            background: crate::terminal_palette::default_bg(),
+            color_level: crate::terminal_palette::stdout_color_level(),
+            cell_size: crate::tui::image_cells::terminal_cell_size(),
+        }
+    }
 }
 
 struct CachedLayout {
@@ -148,6 +161,7 @@ pub(super) struct CellPresentation {
     disclosure: bool,
     detailed: bool,
     image_protocol: Option<crate::pets::ImageProtocol>,
+    mermaid_protocol: Option<crate::pets::ImageProtocol>,
 }
 
 impl TranscriptView {
@@ -179,6 +193,9 @@ impl TranscriptView {
             disclosure,
             detailed: full_content,
             image_protocol: self.rich_image_protocol(mode).filter(|_| reveal_image),
+            mermaid_protocol: self
+                .mermaid_image_protocol
+                .filter(|_| mode == HistoryRenderMode::Rich),
         }
     }
 
@@ -413,12 +430,8 @@ impl LayoutCache {
         self.trim_to_viewport();
         self.frame = self.frame.wrapping_add(/*rhs*/ 1);
         let state = RenderState {
-            theme: crate::render::highlight::syntax_theme_revision(),
-            document_links: crate::markdown_render::preferences::document_links_enabled(),
-            foreground: crate::terminal_palette::default_fg(),
-            background: crate::terminal_palette::default_bg(),
-            color_level: crate::terminal_palette::stdout_color_level(),
             cell_size,
+            ..RenderState::current()
         };
         #[cfg(test)]
         let state = RenderState {
@@ -503,6 +516,9 @@ impl LayoutCache {
             let size = self.cell_size();
             images::attach(&mut layout, cell, protocol, size, &mut self.images);
         }
+        if let Some(protocol) = presentation.mermaid_protocol {
+            layout = layout.with_mermaid_images(protocol);
+        }
         let layout = if presentation.separated {
             layout.with_leading_separator()
         } else {
@@ -541,6 +557,7 @@ impl LayoutCache {
                 && entry.presentation.disclosure == presentation.disclosure
                 && entry.presentation.detailed == presentation.detailed
                 && entry.presentation.image_protocol == presentation.image_protocol
+                && entry.presentation.mermaid_protocol == presentation.mermaid_protocol
                 && entry.source.ptr_eq(&source)
                 && (entry.rendered_frame == self.frame
                     || (cell.has_stable_transcript_height()

@@ -247,6 +247,7 @@ impl App {
         let chat_widget = &thread_view.chat_widget;
         let transcript_width = chat_widget.history_wrap_width(width);
         let view = &mut thread_view.transcript_view;
+        view.set_mermaid_image_protocol(chat_widget.pet_image_support().protocol());
         view.mouse_scroll_speed = self.local_settings.tui.mouse_scroll_speed.unwrap_or(1.0);
         view.copy_on_select = self.local_settings.copy_on_select();
         view.copy_on_select_clear_selection =
