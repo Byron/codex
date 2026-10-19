@@ -24,7 +24,9 @@ pub(super) struct InlineImage {
     region: Option<(usize, u16)>,
 }
 
-pub(in crate::transcript_view) fn retained_bytes(layout: &TextLayout) -> usize {
+const MAX_LAYOUT_IMAGE_BYTES: usize = 16 * 1024 * 1024;
+
+fn retained_bytes(layout: &TextLayout) -> usize {
     layout
         .inline_images
         .iter()
@@ -103,14 +105,18 @@ pub(in crate::transcript_view) fn visible_requests(
 pub(in crate::transcript_view) fn regions(
     layout: &TextLayout,
 ) -> impl Iterator<Item = (usize, u16, &Arc<TranscriptImage>)> {
-    let trailing = layout.visible_image().map(|image| {
-        let indent = if layout.image_left_aligned {
-            2
-        } else {
-            (layout.width - image.columns) / 2
-        };
-        (layout.rows.len(), indent, image)
-    });
+    let trailing = layout
+        .visible_attached_images()
+        .scan(layout.rows.len(), |row, image| {
+            let start = *row;
+            *row += usize::from(image.rows);
+            let indent = if layout.image_left_aligned {
+                2
+            } else {
+                (layout.width - image.columns) / 2
+            };
+            Some((start, indent, image))
+        });
     layout
         .inline_images
         .iter()
@@ -153,6 +159,7 @@ pub(super) fn place(layout: &mut TextLayout, mut images: Vec<InlineImage>) {
         layout.inline_images = images;
         return;
     }
+    let mut remaining = MAX_LAYOUT_IMAGE_BYTES.saturating_sub(layout.image_bytes());
     let lines = std::mem::take(&mut layout.logical);
     let mut original = std::mem::take(&mut layout.rows).into_iter().peekable();
     let mut start = 0;
@@ -164,13 +171,16 @@ pub(super) fn place(layout: &mut TextLayout, mut images: Vec<InlineImage>) {
         while let Some(inline) = pending.next_if(|i| i.label.start <= end) {
             inline.region = None;
             let Some(image) = &inline.image else { continue };
-            if !image.fits(
-                available_width(line, layout.width),
-                inline.request.cell_size,
-            ) || layout.text.get(inline.label.clone()).is_none()
+            if image.pixels.len() > remaining
+                || !image.fits(
+                    available_width(line, layout.width),
+                    inline.request.cell_size,
+                )
+                || layout.text.get(inline.label.clone()).is_none()
             {
                 continue;
             }
+            remaining -= image.pixels.len();
             append_fragment(layout, line, start, resume, inline.label.start);
             let mut prefix = if layout.rows.len() == first
                 && resume.is_none()
@@ -253,7 +263,7 @@ fn available_width(line: &LogicalLine, width: u16) -> u16 {
         .initial_indent
         .width()
         .max(line.subsequent_indent.width());
-    usize::from(width).saturating_sub(indent) as u16
+    usize::from(width).saturating_sub(indent + usize::from(line.right_reserve)) as u16
 }
 
 pub(super) struct MermaidImage {
@@ -314,6 +324,9 @@ impl TextLayout {
             let Some(image) = crate::mermaid_image::render(&source, columns, protocol) else {
                 continue;
             };
+            if self.image_bytes() + image.pixels.len() > MAX_LAYOUT_IMAGE_BYTES {
+                continue;
+            }
             let first = self.rows.partition_point(|row| row.source.start < start);
             let mut matching_rows = self
                 .rows
@@ -394,4 +407,24 @@ impl TextLayout {
         )
     }
 
+    pub(in crate::transcript_view) fn image_bytes(&self) -> usize {
+        retained_bytes(self)
+            + self
+                .embedded_images
+                .iter()
+                .map(|(_, _, image)| image.pixels.len())
+                .sum::<usize>()
+            + self.image.as_ref().map_or(0, |image| image.pixels.len())
+            + self
+                .attached_images
+                .iter()
+                .map(|image| image.pixels.len())
+                .sum::<usize>()
+    }
+
+    pub(crate) fn add_attached_image(&mut self, image: Arc<TranscriptImage>) {
+        if self.image_bytes() + image.pixels.len() <= MAX_LAYOUT_IMAGE_BYTES {
+            self.attached_images.push(image);
+        }
+    }
 }

@@ -34,6 +34,11 @@ impl ImageFile {
     }
 
     pub(super) fn read(&self) -> Option<Preview> {
+        let bytes = self.read_bytes()?;
+        self.decode_preview(&bytes)
+    }
+
+    pub(super) fn read_bytes(&self) -> Option<Vec<u8>> {
         let mut options = File::options();
         options.read(true);
         #[cfg(unix)]
@@ -49,9 +54,13 @@ impl ImageFile {
         // Bound the read even if the file grows after checking the open handle.
         let mut bytes = vec![0; self.len as usize];
         file.read_exact(&mut bytes).ok()?;
-        let format = image::guess_format(&bytes)
+        Some(bytes)
+    }
+
+    pub(super) fn decode_preview(&self, bytes: &[u8]) -> Option<Preview> {
+        let format = image::guess_format(bytes)
             .or_else(|_| image::ImageFormat::from_path(&self.path))
             .ok()?;
-        image_decode::decode_preview(&bytes, format).ok()
+        image_decode::decode_preview(bytes, format).ok()
     }
 }

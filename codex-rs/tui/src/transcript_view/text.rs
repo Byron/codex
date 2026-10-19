@@ -56,6 +56,7 @@ pub(crate) struct TextLayout {
     blocks: std::sync::OnceLock<blocks::BlockIndex>,
     pub(super) image: Option<std::sync::Arc<crate::transcript_image::TranscriptImage>>,
     pub(super) tool_image: Option<Box<super::image_requests::Request>>,
+    pub(super) attached_images: Vec<std::sync::Arc<crate::transcript_image::TranscriptImage>>,
     pub(super) image_left_aligned: bool,
     pub(super) has_markdown_images: bool,
     inline_images: Vec<images::InlineImage>,
@@ -262,6 +263,7 @@ impl TextLayout {
                 Self::from_dot_source(cell, width, frame.protocol, frame.cell_size)
             })
             .unwrap_or_else(|| Self::from_logical(self.logical.clone(), width));
+        layout.attached_images.clone_from(&self.attached_images);
         layout.has_markdown_images = self.has_markdown_images;
         images::place(&mut layout, images);
         if let Some(protocol) = mermaid_protocol {
@@ -803,8 +805,9 @@ impl TextLayout {
         // Images occupy visual space, but have no searchable or selectable text rows.
         self.text_row_count()
             + self
-                .visible_image()
-                .map_or(0, |image| usize::from(image.rows))
+                .visible_attached_images()
+                .map(|image| usize::from(image.rows))
+                .sum::<usize>()
     }
 
     pub(super) fn text_row_count(&self) -> usize {
@@ -818,6 +821,21 @@ impl TextLayout {
         self.image
             .as_ref()
             .filter(|image| image.columns + 2 <= self.width)
+    }
+
+    pub(super) fn visible_attached_images(
+        &self,
+    ) -> impl Iterator<Item = &std::sync::Arc<crate::transcript_image::TranscriptImage>> {
+        let cell_size = self
+            .attached_images
+            .first()
+            .filter(|image| image.protocol == crate::pets::ImageProtocol::Sixel)
+            .and_then(|_| crate::tui::image_cells::terminal_cell_size());
+        self.visible_image().into_iter().chain(
+            self.attached_images
+                .iter()
+                .filter(move |image| image.fits(self.width.saturating_sub(2), cell_size)),
+        )
     }
 
     /// A control label is visible activity even when its selectable source is empty.
@@ -1020,7 +1038,7 @@ impl TextLayout {
         if let Some(row) = self.image_row_for_offset(offset) {
             return row;
         }
-        if self.visible_image().is_some() && offset >= self.text.len() {
+        if self.visible_attached_images().next().is_some() && offset >= self.text.len() {
             return self.row_count().saturating_sub(1);
         }
         let before_control = if let Some(control_row) = self.disclosure_row() {
@@ -1261,6 +1279,7 @@ impl TextLayout {
             blocks: Default::default(),
             image: None,
             tool_image: None,
+            attached_images: Vec::new(),
             image_left_aligned: false,
             has_markdown_images: false,
             inline_images: Vec::new(),
