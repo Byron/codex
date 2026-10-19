@@ -64,6 +64,8 @@ pub(crate) struct TextLayout {
     pub(crate) embedded_images: Vec<(usize, u16, Arc<crate::transcript_image::TranscriptImage>)>,
     dot_source: Option<Arc<dyn crate::history_cell::HistoryCell>>,
     pub(super) dot_frame: Option<crate::dot::irc::MessageFrame>,
+    mermaid_images: Vec<images::MermaidImage>,
+    mermaid_protocol: Option<crate::pets::ImageProtocol>,
     logical: Vec<LogicalLine>,
     text: String,
     rows: Vec<TextRow>,
@@ -235,18 +237,23 @@ impl TextLayout {
 
     /// Reflow the same displayed content revision, retaining styles, links and disclosure label.
     pub(super) fn rewrap(&self, width: u16) -> Self {
-        self.reflow(width, self.inline_images.clone())
+        self.reflow(width, self.inline_images.clone(), self.mermaid_protocol)
     }
 
     pub(super) fn for_search(self: Arc<Self>) -> Arc<Self> {
-        if self.inline_images.is_empty() {
+        if self.inline_images.is_empty() && self.mermaid_images.is_empty() {
             self
         } else {
-            Arc::new(self.reflow(self.width, Vec::new()))
+            Arc::new(self.reflow(self.width, Vec::new(), None))
         }
     }
 
-    fn reflow(&self, width: u16, images: Vec<images::InlineImage>) -> Self {
+    fn reflow(
+        &self,
+        width: u16,
+        images: Vec<images::InlineImage>,
+        mermaid_protocol: Option<crate::pets::ImageProtocol>,
+    ) -> Self {
         let mut layout = self
             .dot_source
             .as_ref()
@@ -257,6 +264,9 @@ impl TextLayout {
             .unwrap_or_else(|| Self::from_logical(self.logical.clone(), width));
         layout.has_markdown_images = self.has_markdown_images;
         images::place(&mut layout, images);
+        if let Some(protocol) = mermaid_protocol {
+            layout = layout.with_mermaid_images(protocol);
+        }
         if let Some(control) = &self.disclosure_control {
             layout = layout.with_control(control.label.clone(), control.anchor);
         }
@@ -321,6 +331,16 @@ impl TextLayout {
             if control.anchor == DisclosureAnchor::Turn {
                 self.rows.remove(control.row - 1);
             }
+            let removed_rows = if control.anchor == DisclosureAnchor::Turn {
+                2
+            } else {
+                1
+            };
+            for image in &mut self.mermaid_images {
+                if image.start_row > control.row {
+                    image.start_row -= removed_rows;
+                }
+            }
         }
         let source_offset = match anchor {
             DisclosureAnchor::Activity(offset) => {
@@ -377,6 +397,9 @@ impl TextLayout {
             .is_some_and(|row| line_width(&row.line.line) == 0)
         {
             self.rows.remove(/*index*/ 0);
+            for image in &mut self.mermaid_images {
+                image.start_row = image.start_row.saturating_sub(1);
+            }
             self.leading_blank_hidden = true;
             if let Some(control) = &mut self.disclosure_control {
                 control.row = control.row.saturating_sub(/*rhs*/ 1);
@@ -422,6 +445,11 @@ impl TextLayout {
                 tabs: tabs::TabStops::default(),
             },
         );
+        for image in &mut self.mermaid_images {
+            if image.start_row >= index {
+                image.start_row += 1;
+            }
+        }
     }
 
     /// Source text between adjacent retained fragments; distinct logical lines have a hard break.
@@ -989,6 +1017,9 @@ impl TextLayout {
         {
             return (usize::from(self.separated) + first.label.start).saturating_sub(1);
         }
+        if let Some(row) = self.image_row_for_offset(offset) {
+            return row;
+        }
         if self.visible_image().is_some() && offset >= self.text.len() {
             return self.row_count().saturating_sub(1);
         }
@@ -1236,6 +1267,8 @@ impl TextLayout {
             embedded_images: Vec::new(),
             dot_source: None,
             dot_frame: None,
+            mermaid_images: Vec::new(),
+            mermaid_protocol: None,
             logical,
             text,
             mapping_bytes: rows
