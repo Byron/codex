@@ -399,13 +399,13 @@ async fn restored_dot_reply_shows_draft_thumbnails_above_editable_text() -> colo
     let mut redraws = crate::tui::test_support::record_frame_requests(&mut tui);
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
     app.render_owned_transcript(&mut tui, size)?;
-    while tui.retained_images.is_empty() {
+    while tui.terminal.transcript_images.placements.is_empty() {
         tokio::time::timeout_at(deadline, redraws.recv())
             .await?
             .unwrap();
         app.render_owned_transcript(&mut tui, size)?;
     }
-    let [tile] = tui.retained_images.as_slice() else {
+    let [tile] = tui.terminal.transcript_images.placements.as_slice() else {
         panic!("expected a draft thumbnail")
     };
     let lines: Vec<String> = tui
@@ -427,7 +427,7 @@ async fn restored_dot_reply_shows_draft_thumbnails_above_editable_text() -> colo
     );
     tui.probed_kitty_graphics = Some(false);
     app.render_owned_transcript(&mut tui, size)?;
-    assert!(tui.retained_images.is_empty());
+    assert!(tui.terminal.transcript_images.placements.is_empty());
     Ok(())
 }
 

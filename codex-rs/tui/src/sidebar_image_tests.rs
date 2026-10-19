@@ -2,7 +2,7 @@
 
 use super::SidebarImage;
 use crate::pets::ImageProtocol;
-use crate::pets::KittyPlacement;
+use crate::transcript_image::terminal::TranscriptImages;
 use image::Rgb;
 use image::RgbImage;
 use image::codecs::jpeg::JpegEncoder;
@@ -72,16 +72,9 @@ fn sidebar_sends_pixels_directly_even_on_file_based_terminals() {
             )
             .unwrap();
         let mut output = Vec::new();
-        let file = placement
-            .image
-            .draw(
-                &mut output,
-                placement.area,
-                placement.first_row,
-                KittyPlacement::Cursor(1),
-            )
+        TranscriptImages::default()
+            .draw(&mut output, vec![placement])
             .unwrap();
-        assert!(file.is_none());
         let output = String::from_utf8(output).unwrap();
         assert!(output.contains("t=d,f=100"));
         assert!(output.contains("iVBORw0KGgo"));

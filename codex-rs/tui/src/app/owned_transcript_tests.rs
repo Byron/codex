@@ -658,12 +658,11 @@ async fn owned_details_keep_the_composer_cursor_and_screen() -> Result<()> {
     .image;
     let neighbor = Rect::new(/*x*/ 4, /*y*/ 9, image.columns, image.rows);
     let presented = |tui: &tui::Tui| {
-        tui.retained_images
+        tui.terminal
+            .transcript_images
+            .placements
             .iter()
-            .map(|placement| {
-                assert!(placement.file.as_ref().unwrap().path().exists());
-                placement.area
-            })
+            .map(|placement| placement.area)
             .collect::<Vec<_>>()
     };
     let frames = tui.frame_requester();
@@ -685,8 +684,6 @@ async fn owned_details_keep_the_composer_cursor_and_screen() -> Result<()> {
                 image,
                 area: neighbor,
                 first_row: 0,
-                file: None,
-                terminal_id: None,
             });
     })?;
     app.finish_conversation(&mut tui, painted)?;
@@ -776,7 +773,7 @@ async fn owned_details_keep_the_composer_cursor_and_screen() -> Result<()> {
     loop {
         app.handle_tui_event(&mut tui, &mut server, TuiEvent::Draw)
             .await?;
-        if tui.retained_images.len() > 1 {
+        if tui.terminal.transcript_images.placements.len() > 1 {
             break;
         }
         requests.recv().await.unwrap();
@@ -2379,11 +2376,11 @@ async fn composer_thumbnails_follow_draft_deletion_and_resize() -> Result<()> {
         let narrow = Size::new(/*width*/ 20, /*height*/ 24);
         let mut frames = crate::tui::test_support::record_frame_requests(&mut tui);
         app.render_chat_widget_frame(&mut tui, narrow)?;
-        while tui.retained_images.len() < 2 {
+        while tui.terminal.transcript_images.placements.len() < 2 {
             frames.recv().await.unwrap();
             app.render_chat_widget_frame(&mut tui, narrow)?;
         }
-        let placements = &tui.retained_images;
+        let placements = &tui.terminal.transcript_images.placements;
         assert_eq!(placements.len(), 2);
         let pixels = &placements[0].image.pixels;
         // The whole panorama fits in a single pixel row inside the outlined tile.
@@ -2423,22 +2420,25 @@ async fn composer_thumbnails_follow_draft_deletion_and_resize() -> Result<()> {
 
         let wide = Size::new(/*width*/ 60, /*height*/ 24);
         app.render_chat_widget_frame(&mut tui, wide)?;
-        assert_eq!(tui.retained_images.len(), 3);
-        let portrait_image = tui.retained_images[1].image.clone();
+        assert_eq!(tui.terminal.transcript_images.placements.len(), 3);
+        let portrait_image = tui.terminal.transcript_images.placements[1].image.clone();
         app.chat_widget.handle_key_event(KeyCode::Home.into());
         app.chat_widget.handle_key_event(KeyCode::Delete.into());
         app.render_chat_widget_frame(&mut tui, wide)?;
-        assert_eq!(tui.retained_images.len(), 2);
-        assert_eq!(tui.retained_images[0].image.pixels, portrait_image.pixels);
+        assert_eq!(tui.terminal.transcript_images.placements.len(), 2);
+        assert_eq!(
+            tui.terminal.transcript_images.placements[0].image.pixels,
+            portrait_image.pixels
+        );
         // A draft submits the current file, even if it was replaced since attachment.
         std::fs::copy(&replacement, &portrait)?;
         app.render_chat_widget_frame(&mut tui, wide)?;
-        assert_eq!(tui.retained_images.len(), 1);
-        while tui.retained_images.len() < 2 {
+        assert_eq!(tui.terminal.transcript_images.placements.len(), 1);
+        while tui.terminal.transcript_images.placements.len() < 2 {
             frames.recv().await.unwrap();
             app.render_chat_widget_frame(&mut tui, wide)?;
         }
-        let updated = &tui.retained_images[0].image.pixels;
+        let updated = &tui.terminal.transcript_images.placements[0].image.pixels;
         assert_eq!(
             *updated.get_pixel(updated.width() / 2, updated.height() / 2),
             image::Rgba([64, 64, 64, 255])
@@ -2450,7 +2450,7 @@ async fn composer_thumbnails_follow_draft_deletion_and_resize() -> Result<()> {
             .set_len(32 * 1024 * 1024 + 1)?;
         assert!(crate::transcript_image::local::ImageFile::at(&portrait).is_none());
         app.render_chat_widget_frame(&mut tui, wide)?;
-        assert_eq!(tui.retained_images.len(), 1);
+        assert_eq!(tui.terminal.transcript_images.placements.len(), 1);
         // Both insufficient height and an unsupported terminal leave the references editable.
         for (height, support) in [
             (5, PetImageSupport::Supported(ImageProtocol::Kitty)),
@@ -2461,7 +2461,7 @@ async fn composer_thumbnails_follow_draft_deletion_and_resize() -> Result<()> {
         ] {
             app.chat_widget.set_pet_image_support_for_tests(support);
             app.render_chat_widget_frame(&mut tui, Size::new(wide.width, height))?;
-            assert!(tui.retained_images.is_empty());
+            assert!(tui.terminal.transcript_images.placements.is_empty());
             assert!(
                 buffer_text(last_rendered_buffer(&tui.terminal)).contains("[Image #1][Image #2]")
             );

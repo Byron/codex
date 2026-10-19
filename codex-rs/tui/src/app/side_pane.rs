@@ -517,7 +517,7 @@ impl App {
             initial_width: width,
             width,
             // Reflow can move terminal-owned image pixels across a divider.
-            guide_only: !tui.retained_images.is_empty(),
+            guide_only: !tui.terminal.transcript_images.placements.is_empty(),
         });
         self.cancel_pending_key_chord();
         self.refresh_link_hover(tui)?;

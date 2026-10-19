@@ -4845,7 +4845,7 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
             app.backend_registry.connect(&app_server);
             let mut requests = crate::tui::test_support::record_frame_requests(&mut tui);
             side_frame(&mut app, &mut tui, wide)?;
-            while tui.retained_images.is_empty() {
+            while tui.terminal.transcript_images.placements.is_empty() {
                 requests.recv().await.unwrap();
                 side_frame(&mut app, &mut tui, wide)?;
             }
@@ -4866,7 +4866,12 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
                 highlighted
             );
         }
-        let image = tui.retained_images.first().map(|p| p.area);
+        let image = tui
+            .terminal
+            .transcript_images
+            .placements
+            .first()
+            .map(|p| p.area);
         assert_eq!(image.is_some(), with_image);
         keys!(prefix);
         assert!(app.key_chord_matcher.is_pending());
@@ -4888,7 +4893,7 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
         previews.push(*columns.iter().min().unwrap());
         assert_eq!(std::fs::read(&path).ok(), before);
         if let Some(area) = image {
-            assert_eq!(tui.retained_images[0].area, area);
+            assert_eq!(tui.terminal.transcript_images.placements[0].area, area);
             assert_eq!(columns[usize::from(area.y)], divider);
             previews.push(columns[usize::from(area.y)]);
             boxed_future!(app.handle_tui_event(

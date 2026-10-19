@@ -324,13 +324,13 @@ async fn editing_replies_in_a_short_terminal_hides_room_thumbnails() -> Result<(
     app.paint_dot_messages(&mut tui, /*history_page*/ false);
     let short = ratatui::layout::Size::new(/*width*/ 80, /*height*/ 9);
     Box::pin(app.handle_tui_event(&mut tui, &mut server, TuiEvent::Resize(short))).await?;
-    assert_eq!(tui.retained_images.len(), 1);
+    assert_eq!(tui.terminal.transcript_images.placements.len(), 1);
     app.dot_message_action(&mut tui, MessageAction::Exchange("1".into()));
     app.dot_message_action(&mut tui, MessageAction::Reply("1".into()));
     // Keep both frames short even after the terminal-size debounce expires.
     Box::pin(app.handle_tui_event(&mut tui, &mut server, TuiEvent::Resize(short))).await?;
     assert!(app.dot_composer_focused());
-    assert!(tui.retained_images.is_empty());
+    assert!(tui.terminal.transcript_images.placements.is_empty());
     server.shutdown().await?;
     Ok(())
 }

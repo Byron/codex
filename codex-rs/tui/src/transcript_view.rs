@@ -584,8 +584,6 @@ impl TranscriptView {
                         (bottom - top) as u16,
                     ),
                     first_row: top - start,
-                    file: None,
-                    terminal_id: None,
                 });
             }
         }
