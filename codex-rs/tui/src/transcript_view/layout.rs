@@ -20,6 +20,7 @@ pub(crate) struct ActivityTranscriptLines {
     pub(crate) activity: Vec<HyperlinkLine>,
     pub(crate) auxiliary: Vec<HyperlinkLine>,
     pub(crate) disclosure: Option<ActivityDisclosure>,
+    pub(crate) images: Vec<Arc<[u8]>>,
 }
 
 impl ActivityTranscriptLines {
@@ -54,6 +55,7 @@ impl ActivityTranscriptLines {
             activity,
             auxiliary,
             disclosure,
+            images: active.map_or_else(Vec::new, HistoryCell::image_data),
         })
     }
 }
@@ -121,6 +123,7 @@ fn cell_content_layout(
                 },
                 auxiliary: Vec::new(),
                 disclosure: cell.activity_disclosure(width),
+                images: Vec::new(),
             },
             width,
             presentation.expanded,
@@ -197,6 +200,7 @@ pub(super) struct CellPresentation {
     disclosure: bool,
     detailed: bool,
     image_protocol: Option<crate::pets::ImageProtocol>,
+    embedded_image_protocol: Option<crate::pets::ImageProtocol>,
     mermaid_protocol: Option<crate::pets::ImageProtocol>,
 }
 
@@ -229,6 +233,9 @@ impl TranscriptView {
             disclosure,
             detailed: full_content,
             image_protocol: self.rich_image_protocol(mode).filter(|_| reveal_image),
+            embedded_image_protocol: self
+                .embedded_image_protocol
+                .filter(|_| mode == HistoryRenderMode::Rich && reveal_image),
             mermaid_protocol: self
                 .mermaid_image_protocol
                 .filter(|_| mode == HistoryRenderMode::Rich),
@@ -552,6 +559,15 @@ impl LayoutCache {
             let size = self.cell_size();
             images::attach(&mut layout, cell, protocol, size, &mut self.images);
         }
+        if let Some(protocol) = presentation.embedded_image_protocol {
+            for data in cell.image_data() {
+                if let Some(image) =
+                    crate::transcript_image::TranscriptImage::from_data(&data, width, protocol)
+                {
+                    layout.add_attached_image(image);
+                }
+            }
+        }
         if let Some(protocol) = presentation.mermaid_protocol {
             layout = layout.with_mermaid_images(protocol);
         }
@@ -593,6 +609,8 @@ impl LayoutCache {
                 && entry.presentation.disclosure == presentation.disclosure
                 && entry.presentation.detailed == presentation.detailed
                 && entry.presentation.image_protocol == presentation.image_protocol
+                && entry.presentation.embedded_image_protocol
+                    == presentation.embedded_image_protocol
                 && entry.presentation.mermaid_protocol == presentation.mermaid_protocol
                 && entry.source.ptr_eq(&source)
                 && (entry.rendered_frame == self.frame
@@ -630,20 +648,7 @@ impl LayoutCache {
     fn evict(&mut self) {
         self.trim_to_viewport();
         let retained_bytes = |entry: &CachedLayout| {
-            entry.layout.text().len()
-                + entry.layout.mapping_bytes
-                + images::retained_bytes(&entry.layout)
-                + entry
-                    .layout
-                    .embedded_images
-                    .iter()
-                    .map(|(_, _, image)| image.pixels.len())
-                    .sum::<usize>()
-                + entry
-                    .layout
-                    .image
-                    .as_ref()
-                    .map_or(0, |image| image.pixels.len())
+            entry.layout.text().len() + entry.layout.mapping_bytes + entry.layout.image_bytes()
         };
         let mut bytes = self.entries.iter().map(retained_bytes).sum::<usize>();
         // Retain a single oversized entry rather than repeatedly laying it out while visible.

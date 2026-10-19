@@ -61,6 +61,7 @@ fn layouts_refresh_for_width_animation_geometry_and_mutable_frames() {
                     disclosure: false,
                     detailed: false,
                     image_protocol: None,
+                    embedded_image_protocol: None,
                     mermaid_protocol: None,
                 },
                 || TextLayout::new(history.transcript_hyperlink_lines(width), width),
@@ -147,6 +148,7 @@ fn recent_entries_are_reused_and_old_entries_are_evicted() {
                 disclosure: false,
                 detailed: false,
                 image_protocol: None,
+                embedded_image_protocol: None,
                 mermaid_protocol: None,
             },
             || {
@@ -173,6 +175,7 @@ fn recent_entries_are_reused_and_old_entries_are_evicted() {
                 disclosure: false,
                 detailed: false,
                 image_protocol: None,
+                embedded_image_protocol: None,
                 mermaid_protocol: None,
             },
             || {
@@ -471,7 +474,7 @@ async fn fullscreen_image_previews_follow_layout_without_entering_text_surfaces(
     assert!(
         view.entry_layout(&cells, /*index*/ 0, /*full_content*/ true)
             .unwrap()
-            .image
+            .visible_image()
             .is_none()
     );
 
@@ -534,7 +537,12 @@ async fn fullscreen_image_previews_follow_layout_without_entering_text_surfaces(
     view.jump_to_latest();
     view.set_presentation(/*detailed*/ false, HistoryRenderMode::Raw);
     view.render(area, &mut buf, &cells);
-    assert!((0..cells.len()).all(|index| view.layout(&cells, index).unwrap().image.is_none()));
+    assert!((0..cells.len()).all(|index| {
+        view.layout(&cells, index)
+            .unwrap()
+            .visible_image()
+            .is_none()
+    }));
     view.set_presentation(/*detailed*/ false, HistoryRenderMode::Rich);
     view.image_protocol = None;
     view.render(area, &mut buf, &cells);

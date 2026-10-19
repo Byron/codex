@@ -22,7 +22,6 @@ use crate::bottom_pane::ComposerRenderOptions;
 use crate::custom_terminal::Frame;
 use crate::empty_state_animation::ComposerState;
 use crate::footer_hint::HintFocus;
-#[cfg(test)]
 use crate::history_cell::HistoryRenderMode;
 use crate::keymap::KeymapContext;
 use crate::keymap::bindings_for_action;
@@ -183,7 +182,9 @@ impl ThreadView {
         let chat_widget = &self.chat_widget;
         let transcript_width = chat_widget.history_wrap_width(width);
         let view = &mut self.transcript_view;
-        view.set_mermaid_image_protocol(chat_widget.pet_image_support().protocol());
+        let image_protocol = chat_widget.pet_image_support().protocol();
+        view.embedded_image_protocol = image_protocol;
+        view.set_mermaid_image_protocol(image_protocol);
         view.mouse_scroll_speed = settings.tui.mouse_scroll_speed.unwrap_or(1.0);
         view.copy_on_select = settings.copy_on_select();
         view.copy_on_select_clear_selection = settings.tui.copy_on_select_clear_selection;
@@ -201,9 +202,19 @@ impl ThreadView {
             chat_widget.active_cell_transcript_hyperlink_lines(width)
         });
         let changed = if detailed {
-            view.sync_live_tail(transcript_width, active_key, |width| {
-                chat_widget.active_cell_transcript_hyperlink_lines(width)
-            })
+            view.sync_live_activity_tail(
+                transcript_width,
+                active_key,
+                /*expanded*/ false,
+                |width| {
+                    Some(crate::transcript_view::ActivityTranscriptLines {
+                        activity: chat_widget.active_cell_transcript_hyperlink_lines(width)?,
+                        auxiliary: Vec::new(),
+                        disclosure: None,
+                        images: active.map_or_else(Vec::new, HistoryCell::image_data),
+                    })
+                },
+            )
         } else {
             view.sync_tool_tail(transcript_width, active_key, summary, active, |width| {
                 chat_widget.active_auxiliary_lines(width)

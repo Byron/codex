@@ -78,6 +78,7 @@ use ratatui::text::Text;
 use std::ops::Range;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
 mod inline_directives;
@@ -105,6 +106,9 @@ use local_links::is_local_path_like_link;
 use local_links::render_local_link_target;
 pub(crate) use streaming::StreamingMarkdownRender;
 pub(crate) use streaming::render_streaming_markdown_lines_with_width_and_cwd;
+#[cfg(test)]
+#[path = "markdown_render/image_tests.rs"]
+mod image_tests;
 #[cfg(test)]
 #[path = "markdown_render/list_spacing_tests.rs"]
 mod list_spacing_tests;
@@ -530,6 +534,13 @@ struct LinkState {
     /// text serves as the target itself, retaining its formatting.
     local_target_display: Option<String>,
     local_label: Vec<(Span<'static>, Vec<crate::markdown_copy::Inline>)>,
+    local_label_images: Vec<MarkdownImage>,
+}
+
+struct ImageState {
+    path: Option<Arc<Path>>,
+    label_start: usize,
+    has_visible_label: bool,
 }
 
 /// Stateful pulldown-cmark event consumer that builds styled `ratatui` output.
@@ -548,8 +559,6 @@ struct Writer<'a, 'policy> {
     copy_inline: Vec<crate::markdown_copy::Inline>,
     blocks: crate::markdown_copy::block::Stack,
     copy_line: crate::markdown_copy::CopyLine,
-    image_depth: usize,
-    image: Option<MarkdownImage>,
     quote_sources: Vec<std::sync::Arc<str>>,
     code_sources: Vec<crate::markdown_copy::SourceBlock>,
     transformed_code_source: Option<std::sync::Arc<str>>,
@@ -560,6 +569,7 @@ struct Writer<'a, 'policy> {
     list_spacing: ListSpacing,
     uniform_lists: Vec<UniformList>,
     link: Option<LinkState>,
+    images: Vec<ImageState>,
     needs_newline: bool,
     pending_marker_line: bool,
     last_task_marker_end: usize,
@@ -599,8 +609,6 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             copy_inline: Vec::new(),
             blocks: Default::default(),
             copy_line: Default::default(),
-            image_depth: 0,
-            image: None,
             quote_sources: Vec::new(),
             code_sources: Vec::new(),
             transformed_code_source: None,
@@ -611,6 +619,7 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             list_spacing: ListSpacing::default(),
             uniform_lists: Vec::new(),
             link: None,
+            images: Vec::new(),
             needs_newline: false,
             pending_marker_line: false,
             last_task_marker_end: 0,
@@ -665,6 +674,11 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             self.transformed_code_source = source;
         }
         self.prepare_for_event(&event);
+        if matches!(&event, Event::Text(text) | Event::Code(text) if !text.trim().is_empty()) {
+            for image in &mut self.images {
+                image.has_visible_label = true;
+            }
+        }
         let copy_inline =
             crate::markdown_copy::Inline::from_event(&event, self.is_hidden_link_destination);
         if let Some(inline) = &copy_inline {
@@ -827,27 +841,42 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             Tag::Strikethrough => self.push_inline_style(self.styles.strikethrough),
             Tag::Link { dest_url, .. } => self.push_link(dest_url.to_string(), range.start),
             Tag::Image { dest_url, .. } => {
-                self.image_depth += 1;
-                if self.image_depth == 1
-                    && !self.in_table_cell()
-                    && self.link.is_none()
-                    && let Some(path) =
-                        local_links::local_image_path(&dest_url, self.cwd.as_deref())
-                {
-                    if self.current_line_content.is_none()
+                let path = (self.images.is_empty() && !self.in_table_cell())
+                    .then(|| local_links::local_image_path(&dest_url, self.cwd.as_deref()))
+                    .flatten()
+                    .map(Arc::from);
+                if path.is_some()
+                    && self
+                        .link
+                        .as_ref()
+                        .is_none_or(|link| link.local_target_display.is_none())
+                    && (self.current_line_content.is_none()
                         || self.needs_newline
-                        || self.pending_marker_line
-                    {
-                        self.push_line(Line::default());
-                        self.needs_newline = false;
-                    }
-                    let start = self.copy_line.byte_len();
-                    self.image = Some(MarkdownImage {
-                        path: path.into(),
-                        label: start..start,
-                    });
+                        || self.pending_marker_line)
+                {
+                    self.push_line(Line::default());
+                    self.needs_newline = false;
                 }
+                let label_start = self
+                    .link
+                    .as_ref()
+                    .filter(|link| link.local_target_display.is_some())
+                    .map_or_else(
+                        || self.copy_line.byte_len(),
+                        |link| {
+                            link.local_label
+                                .iter()
+                                .map(|(span, _)| span.content.len())
+                                .sum()
+                        },
+                    );
+                self.images.push(ImageState {
+                    path,
+                    label_start,
+                    has_visible_label: false,
+                });
             }
+
             Tag::Table(alignments) => self.start_table(alignments),
             Tag::TableHead => self.start_table_head(),
             Tag::TableRow => self.start_table_row(range),
@@ -897,20 +926,54 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             }
             TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough => self.pop_inline_style(),
             TagEnd::Link => self.pop_link(),
-            TagEnd::Image => {
-                self.image_depth -= 1;
-                if self.image_depth == 0
-                    && let Some(mut image) = self.image.take()
-                {
-                    image.label.end = self.copy_line.byte_len();
-                    self.copy_line.images.push(image);
-                }
-            }
+            TagEnd::Image => self.end_image(range.start),
             TagEnd::Table => self.end_table(),
             TagEnd::TableHead => self.end_table_head(),
             TagEnd::TableRow => self.end_table_row(),
             TagEnd::TableCell => self.end_table_cell(),
             TagEnd::HtmlBlock | TagEnd::FootnoteDefinition | TagEnd::MetadataBlock(_) => {}
+        }
+    }
+
+    fn end_image(&mut self, source: usize) {
+        let Some(image) = self.images.pop() else {
+            return;
+        };
+        let Some(path) = image.path else {
+            return;
+        };
+        // shortcut: table cells keep alt text until table layout can reserve image rows.
+        if self.in_table_cell() {
+            return;
+        }
+        let collecting_local_link_label = self
+            .link
+            .as_ref()
+            .is_some_and(|link| link.local_target_display.is_some());
+        let empty_anchor = !collecting_local_link_label
+            && self
+                .current_line_content
+                .as_ref()
+                .is_none_or(|line| line.line.spans.iter().all(|span| span.content.is_empty()));
+        if !image.has_visible_label || empty_anchor {
+            self.text("Image".into(), source);
+        }
+        if collecting_local_link_label && let Some(link) = &mut self.link {
+            let end = link
+                .local_label
+                .iter()
+                .map(|(span, _)| span.content.len())
+                .sum();
+            link.local_label_images.push(MarkdownImage {
+                label: image.label_start.min(end)..end,
+                path,
+            });
+        } else {
+            let end = self.copy_line.byte_len();
+            self.copy_line.images.push(MarkdownImage {
+                label: image.label_start.min(end)..end,
+                path,
+            });
         }
     }
 
@@ -2410,6 +2473,7 @@ impl<'a, 'policy> Writer<'a, 'policy> {
                 None
             },
             local_label: Vec::new(),
+            local_label_images: Vec::new(),
             destination: dest_url,
         });
     }
@@ -2447,8 +2511,11 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             };
             let mut target_width = 0;
             if has_label || link.verbatim_destination {
-                target_width =
-                    self.push_link_label(link.local_label, label_is_target.then_some(target_style));
+                target_width = self.push_link_label(
+                    link.local_label,
+                    link.local_label_images,
+                    label_is_target.then_some(target_style),
+                );
             }
             if label_is_target {
                 if let Some(path) = sidebar_file_link(&link.destination) {
@@ -2554,6 +2621,7 @@ impl<'a, 'policy> Writer<'a, 'policy> {
     fn push_link_label(
         &mut self,
         label: Vec<(Span<'static>, Vec<crate::markdown_copy::Inline>)>,
+        images: Vec<MarkdownImage>,
         target_style: Option<Style>,
     ) -> usize {
         // A plain filename copies literally. If the author formatted any part of the
@@ -2564,7 +2632,9 @@ impl<'a, 'policy> Writer<'a, 'policy> {
                 .flat_map(|(_, inline)| inline)
                 .all(|mark| matches!(mark, crate::markdown_copy::Inline::Ignored));
         let mut width = 0;
+        let mut label_bytes = 0;
         for (mut span, mut inline) in label {
+            label_bytes += span.content.len();
             if let Some(style) = target_style {
                 width += span_width(&span);
                 span.style = span.style.patch(style);
@@ -2576,6 +2646,13 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             self.push_inline_span(span);
             self.copy_inline = previous;
         }
+        let start = self.copy_line.byte_len().saturating_sub(label_bytes);
+        self.copy_line
+            .images
+            .extend(images.into_iter().map(|mut image| {
+                image.label = start + image.label.start..start + image.label.end;
+                image
+            }));
         width
     }
 
@@ -2592,7 +2669,8 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             if text.contains('\n') {
                 link.local_target_display = None;
                 let label = std::mem::take(&mut link.local_label);
-                self.push_link_label(label, /*target_style*/ None);
+                let images = std::mem::take(&mut link.local_label_images);
+                self.push_link_label(label, images, /*target_style*/ None);
                 return false;
             }
             self.line_ends_with_local_link_target = false;
@@ -2629,10 +2707,18 @@ impl<'a, 'policy> Writer<'a, 'policy> {
         if let Some(mut line) = self.current_line_content.take() {
             let style = self.current_line_style;
             let mut source = crate::terminal_hyperlinks::LogicalLineSource::from_line(&line.line);
-            if let Some(image) = &mut self.image {
-                image.label.end = source.text.len();
-                self.copy_line.images.push(image.clone());
-                image.label = 0..0;
+            if let Some(image) = self.images.first_mut()
+                && let Some(path) = &image.path
+                && self
+                    .link
+                    .as_ref()
+                    .is_none_or(|link| link.local_target_display.is_none())
+            {
+                self.copy_line.images.push(MarkdownImage {
+                    label: image.label_start.min(source.text.len())..source.text.len(),
+                    path: Arc::clone(path),
+                });
+                image.label_start = 0;
             }
             if !self.current_line_in_code_block
                 && crate::wrapping::text_contains_url_like(&source.text)
