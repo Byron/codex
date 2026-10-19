@@ -150,8 +150,6 @@ impl SidebarImage {
                 image.rows,
             ),
             first_row: 0,
-            file: None,
-            terminal_id: None,
         })
     }
 }

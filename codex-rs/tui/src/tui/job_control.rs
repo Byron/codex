@@ -212,6 +212,7 @@ pub(crate) enum PreparedResumeAction {
 impl PreparedResumeAction {
     pub(crate) fn apply(self, tui: &mut Tui, screen_size: Size) -> Result<()> {
         tui.terminal.invalidate_cursor_state();
+        tui.terminal.forget_transcript_images();
         match self {
             PreparedResumeAction::RealignViewport(area) => {
                 // A deferred clear resets the origin itself. Realigning to an empty
