@@ -222,6 +222,7 @@ impl PreparedResumeAction {
             resume.invalidate();
         }
         tui.terminal.invalidate_cursor_state();
+        tui.terminal.forget_transcript_images();
         match self {
             PreparedResumeAction::RealignViewport(area) => {
                 // A deferred clear resets the origin itself. Realigning to an empty
