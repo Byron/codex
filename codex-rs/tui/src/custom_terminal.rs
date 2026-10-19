@@ -1036,15 +1036,13 @@ mod tests {
             (crate::pets::ImageProtocol::KittyLocalFile, None),
             (crate::pets::ImageProtocol::Kitty, Some(0x80_0100)),
         ] {
-            let image = std::sync::Arc::new(
-                crate::transcript_image::TranscriptImage::load(
-                    &path,
-                    /*width*/ 40,
-                    protocol,
-                    crate::transcript_image::PreviewKind::Inspected,
-                )
-                .unwrap(),
-            );
+            let image = crate::transcript_image::TranscriptImage::load(
+                &path,
+                /*width*/ 40,
+                protocol,
+                crate::transcript_image::PreviewKind::Inspected,
+            )
+            .unwrap();
             let mut terminal =
                 Terminal::with_options(CaptureBackend::new(/*width*/ 40, /*height*/ 12)).unwrap();
             terminal.virtual_image_base = tmux_base;

@@ -77,6 +77,7 @@ use ratatui::text::Text;
 use std::ops::Range;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
 mod inline_directives;
@@ -104,6 +105,9 @@ use local_links::is_local_path_like_link;
 use local_links::render_local_link_target;
 pub(crate) use streaming::StreamingMarkdownRender;
 pub(crate) use streaming::render_streaming_markdown_lines_with_width_and_cwd;
+#[cfg(test)]
+#[path = "markdown_render/image_tests.rs"]
+mod image_tests;
 #[cfg(test)]
 #[path = "markdown_render/list_spacing_tests.rs"]
 mod list_spacing_tests;
@@ -529,6 +533,41 @@ struct LinkState {
     /// text serves as the target itself, retaining its formatting.
     local_target_display: Option<String>,
     local_label: Vec<(Span<'static>, Vec<crate::markdown_copy::Inline>)>,
+    local_label_images: Vec<(usize, Arc<PathBuf>)>,
+}
+
+struct ImageState {
+    path: Option<Arc<PathBuf>>,
+    has_visible_label: bool,
+}
+
+fn local_image_path(destination: &str, cwd: Option<&Path>) -> Option<PathBuf> {
+    if destination.is_empty() {
+        return None;
+    }
+    let path = if let Ok(url) = url::Url::parse(destination) {
+        if url.scheme() == "file" && url.host_str().is_none_or(|host| host == "localhost") {
+            url.to_file_path().ok()?
+        } else {
+            // Windows drive paths are parsed as URL schemes; accept them only on Windows.
+            let path = PathBuf::from(urlencoding::decode(destination).ok()?.as_ref());
+            path.is_absolute().then_some(path)?
+        }
+    } else {
+        if destination.contains("://") {
+            return None;
+        }
+        PathBuf::from(urlencoding::decode(destination).ok()?.as_ref())
+    };
+    let text = path.to_string_lossy();
+    if text.starts_with("//") || text.starts_with("\\\\") {
+        return None;
+    }
+    if path.is_absolute() {
+        Some(path)
+    } else {
+        cwd.map(|cwd| cwd.join(path))
+    }
 }
 
 /// Stateful pulldown-cmark event consumer that builds styled `ratatui` output.
@@ -557,6 +596,7 @@ struct Writer<'a, 'policy> {
     list_spacing: ListSpacing,
     uniform_lists: Vec<UniformList>,
     link: Option<LinkState>,
+    images: Vec<ImageState>,
     needs_newline: bool,
     pending_marker_line: bool,
     last_task_marker_end: usize,
@@ -606,6 +646,7 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             list_spacing: ListSpacing::default(),
             uniform_lists: Vec::new(),
             link: None,
+            images: Vec::new(),
             needs_newline: false,
             pending_marker_line: false,
             last_task_marker_end: 0,
@@ -660,6 +701,11 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             self.transformed_code_source = source;
         }
         self.prepare_for_event(&event);
+        if matches!(&event, Event::Text(text) | Event::Code(text) if !text.trim().is_empty()) {
+            for image in &mut self.images {
+                image.has_visible_label = true;
+            }
+        }
         let copy_inline =
             crate::markdown_copy::Inline::from_event(&event, self.is_hidden_link_destination);
         if let Some(inline) = &copy_inline {
@@ -821,14 +867,15 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             Tag::Strong => self.push_inline_style(self.styles.strong),
             Tag::Strikethrough => self.push_inline_style(self.styles.strikethrough),
             Tag::Link { dest_url, .. } => self.push_link(dest_url.to_string(), range.start),
+            Tag::Image { dest_url, .. } => self.images.push(ImageState {
+                path: local_image_path(&dest_url, self.cwd.as_deref()).map(Arc::new),
+                has_visible_label: false,
+            }),
             Tag::Table(alignments) => self.start_table(alignments),
             Tag::TableHead => self.start_table_head(),
             Tag::TableRow => self.start_table_row(range),
             Tag::TableCell => self.start_table_cell(),
-            Tag::HtmlBlock
-            | Tag::FootnoteDefinition(_)
-            | Tag::Image { .. }
-            | Tag::MetadataBlock(_) => {}
+            Tag::HtmlBlock | Tag::FootnoteDefinition(_) | Tag::MetadataBlock(_) => {}
         }
     }
 
@@ -873,14 +920,48 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             }
             TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough => self.pop_inline_style(),
             TagEnd::Link => self.pop_link(),
+            TagEnd::Image => self.end_image(range.start),
             TagEnd::Table => self.end_table(),
             TagEnd::TableHead => self.end_table_head(),
             TagEnd::TableRow => self.end_table_row(),
             TagEnd::TableCell => self.end_table_cell(),
-            TagEnd::HtmlBlock
-            | TagEnd::FootnoteDefinition
-            | TagEnd::Image
-            | TagEnd::MetadataBlock(_) => {}
+            TagEnd::HtmlBlock | TagEnd::FootnoteDefinition | TagEnd::MetadataBlock(_) => {}
+        }
+    }
+
+    fn end_image(&mut self, source: usize) {
+        let Some(image) = self.images.pop() else {
+            return;
+        };
+        let Some(path) = image.path else {
+            return;
+        };
+        // shortcut: table cells keep alt text until table layout can reserve image rows.
+        if self.in_table_cell() {
+            return;
+        }
+        let collecting_local_link_label = self
+            .link
+            .as_ref()
+            .is_some_and(|link| link.local_target_display.is_some());
+        let empty_anchor = !collecting_local_link_label
+            && self
+                .current_line_content
+                .as_ref()
+                .is_none_or(|line| line.line.spans.iter().all(|span| span.content.is_empty()));
+        if !image.has_visible_label || empty_anchor {
+            self.text("Image".into(), source);
+        }
+        if collecting_local_link_label && let Some(link) = &mut self.link {
+            let end = link
+                .local_label
+                .iter()
+                .map(|(span, _)| span.content.len())
+                .sum();
+            link.local_label_images.push((end, path));
+        } else if let Some(line) = &self.current_line_content {
+            let end = line.line.spans.iter().map(|span| span.content.len()).sum();
+            self.copy_line.images.push((end, path));
         }
     }
 
@@ -2378,6 +2459,7 @@ impl<'a, 'policy> Writer<'a, 'policy> {
                 None
             },
             local_label: Vec::new(),
+            local_label_images: Vec::new(),
             destination: dest_url,
         });
     }
@@ -2415,8 +2497,11 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             };
             let mut target_width = 0;
             if has_label || link.verbatim_destination {
-                target_width =
-                    self.push_link_label(link.local_label, label_is_target.then_some(target_style));
+                target_width = self.push_link_label(
+                    link.local_label,
+                    link.local_label_images,
+                    label_is_target.then_some(target_style),
+                );
             }
             if label_is_target {
                 if let Some(path) = sidebar_file_link(&link.destination) {
@@ -2522,6 +2607,7 @@ impl<'a, 'policy> Writer<'a, 'policy> {
     fn push_link_label(
         &mut self,
         label: Vec<(Span<'static>, Vec<crate::markdown_copy::Inline>)>,
+        images: Vec<(usize, Arc<PathBuf>)>,
         target_style: Option<Style>,
     ) -> usize {
         // A plain filename copies literally. If the author formatted any part of the
@@ -2532,7 +2618,9 @@ impl<'a, 'policy> Writer<'a, 'policy> {
                 .flat_map(|(_, inline)| inline)
                 .all(|mark| matches!(mark, crate::markdown_copy::Inline::Ignored));
         let mut width = 0;
+        let mut label_bytes = 0;
         for (mut span, mut inline) in label {
+            label_bytes += span.content.len();
             if let Some(style) = target_style {
                 width += span_width(&span);
                 span.style = span.style.patch(style);
@@ -2543,6 +2631,15 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             let previous = std::mem::replace(&mut self.copy_inline, inline);
             self.push_inline_span(span);
             self.copy_inline = previous;
+        }
+        if !images.is_empty()
+            && let Some(line) = &self.current_line_content
+        {
+            let line_bytes: usize = line.line.spans.iter().map(|span| span.content.len()).sum();
+            let start = line_bytes - label_bytes;
+            self.copy_line
+                .images
+                .extend(images.into_iter().map(|(end, path)| (start + end, path)));
         }
         width
     }
@@ -2560,7 +2657,8 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             if text.contains('\n') {
                 link.local_target_display = None;
                 let label = std::mem::take(&mut link.local_label);
-                self.push_link_label(label, /*target_style*/ None);
+                let images = std::mem::take(&mut link.local_label_images);
+                self.push_link_label(label, images, /*target_style*/ None);
                 return false;
             }
             self.line_ends_with_local_link_target = false;
