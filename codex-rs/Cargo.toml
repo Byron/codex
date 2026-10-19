@@ -703,7 +703,7 @@ opt-level = 0
 [patch.crates-io]
 # Uncomment to debug local changes.
 # ratatui = { path = "../../ratatui" }
-crossterm = { git = "https://github.com/openai-oss-forks/crossterm", rev = "dba8a0c326f197ff20ad2653cbecd736eb8374d0" }
+crossterm = { git = "https://github.com/Byron/crossterm", rev = "e96e7a671dd6b63730168f96d87ce8686c54f3be" }
 # SQLx 0.9.0 excludes libsqlite3-sys 0.39. Keep its driver and Core traits on
 # the same reviewed source until a release includes transact-rs/sqlx#4502.
 sqlx-core = { git = "https://github.com/transact-rs/sqlx", rev = "10462fa4414c6c7f1ed1d39bb31678e3b726878c" }
