@@ -120,9 +120,7 @@ pub(crate) fn ensure_call_outputs_present(
             PairKey::Function(call_id) => {
                 if matches!(envelope.item, ResponseItem::LocalShellCall { .. }) {
                     if !may_be_unfinished(envelope) {
-                        error_or_panic(format!(
-                            "Local shell call output is missing for call id: {call_id}"
-                        ));
+                        info!("Local shell call output is missing for call id: {call_id}");
                     }
                 } else {
                     info!("Function call output is missing for call id: {call_id}");
@@ -138,9 +136,7 @@ pub(crate) fn ensure_call_outputs_present(
             }
             PairKey::Custom(call_id) => {
                 if !may_be_unfinished(envelope) {
-                    error_or_panic(format!(
-                        "Custom tool call output is missing for call id: {call_id}"
-                    ));
+                    info!("Custom tool call output is missing for call id: {call_id}");
                 }
                 ResponseItem::CustomToolCallOutput {
                     id: synthetic_output_id("ctco", id),
