@@ -25,7 +25,7 @@ impl Default for StatusTimer {
 }
 
 impl StatusTimer {
-    pub(super) fn display_elapsed_at(&self, now: Instant) -> Duration {
+    pub(crate) fn display_elapsed_at(&self, now: Instant) -> Duration {
         self.display_started_at.map_or_else(
             || self.elapsed_at(now),
             |started_at| now.saturating_duration_since(started_at),
@@ -37,9 +37,7 @@ impl StatusTimer {
         if self.is_paused && self.display_started_at.is_none() {
             return None;
         }
-        let elapsed = self.display_elapsed_at(now);
-        let fraction = Duration::from_nanos(u64::from(elapsed.subsec_nanos()));
-        Some(Duration::from_secs(1) - fraction)
+        Some(crate::motion::activity_frame_delay(self.display_elapsed_at(now)))
     }
 
     pub(crate) fn reset(&mut self, elapsed: Duration) {
