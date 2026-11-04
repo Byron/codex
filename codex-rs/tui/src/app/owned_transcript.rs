@@ -1663,10 +1663,12 @@ impl App {
         if let TuiEvent::Key(key) = event
             && !self.transcript_view.has_active_interaction()
             && chat_scroll.is_none()
-            && keymap_action_ids().any(|action| {
+        {
+            let contexts = self.active_keymap_contexts();
+            if keymap_action_ids().any(|action| {
                 action.context != KeymapContext::Pager
                     && !matches!(action.action, "find_transcript" | "focus_activity")
-                    && self.active_keymap_contexts().contains_action(action)
+                    && contexts.contains_action(action)
                     && !(empty_enter_returns_to_latest
                         && action.context == KeymapContext::Composer
                         && action.action == "submit")
@@ -1681,9 +1683,9 @@ impl App {
                         action.action,
                     )
                     .is_some_and(|bindings| bindings.is_pressed(*key))
-            })
-        {
-            return Ok(false);
+            }) {
+                return Ok(false);
+            }
         }
         let page = matches!(event, TuiEvent::Key(k) if k.kind != KeyEventKind::Release
             && matches!(k.code, KeyCode::PageUp | KeyCode::PageDown) && k.modifiers.is_empty());
