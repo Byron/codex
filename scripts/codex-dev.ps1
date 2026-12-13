@@ -1,9 +1,4 @@
-[CmdletBinding()]
-param(
-    [Parameter(ValueFromRemainingArguments = $true)]
-    [string[]]$CodexArguments
-)
-
+# Leave parameters unbound so PowerShell forwards Codex flags such as -c literally.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
@@ -50,7 +45,7 @@ if ([string]::IsNullOrEmpty($env:AZURE_OPENAI_API_KEY)) {
 
 try {
     $env:CODEX_HOME = $codexHome
-    & $codexExecutable --profile azure @CodexArguments
+    & $codexExecutable --profile azure @args
     exit $LASTEXITCODE
 } finally {
     if ($loadedAzureApiKey) {
